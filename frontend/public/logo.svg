@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Logo Foreign Activity Monitor</title>
+  <rect x="2" y="2" width="60" height="60" rx="19" fill="#c6f83f"/>
+  <path d="M15 42V22h6v20M27 42V29h6v13M39 42V18h6v24" fill="none" stroke="#173d25" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="48" cy="17" r="5" fill="#173d25" stroke="#c6f83f" stroke-width="2"/>
+</svg>
