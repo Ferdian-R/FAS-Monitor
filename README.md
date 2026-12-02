@@ -1,30 +1,34 @@
 # Dashboard Deteksi Hari Tidak Biasa pada Aktivitas Investor Asing (LQ45)
 
-Sistem utama menggunakan **React (Vite)** sebagai frontend dan **Flask** sebagai backend API yang terhubung langsung ke modul inferensi `deteksi_hari_baru.py` serta model **Isolation Forest (IF)** dan **Local Outlier Factor (LOF)** untuk lima saham LQ45: **BBCA, BBRI, BMRI, TLKM, dan ASII**.
-
-> **Catatan:** Berkas `app.py` (Streamlit) adalah prototipe awal dan tidak digunakan pada sistem utama React + Flask.
+**Foreign Activity Monitor (FAM)** menggunakan **React (Vite + Recharts)** sebagai frontend dan **Flask** sebagai backend API yang terhubung langsung ke modul inferensi `deteksi_hari_baru.py` serta model **Isolation Forest (IF)** dan **Local Outlier Factor (LOF)** untuk lima saham LQ45: **BBCA, BBRI, BMRI, TLKM, dan ASII**.
 
 ---
 
 ## Struktur Proyek
 
 ```text
-paket_serah_terima_dashboard/
+FAS-Monitor/
 ├─ backend/
-│  ├─ app.py                  # Server API Flask
-│  └─ requirements.txt        # Dependensi backend (termasuk scikit-learn==1.6.1)
+│  ├─ app.py                   # Server API Flask
+│  └─ requirements.txt         # Dependensi backend (termasuk scikit-learn==1.6.1)
+├─ data_pendukung/
+│  └─ peristiwa_pasar.json     # Daftar tanggal efektif Rebalancing MSCI (2022–2024)
 ├─ frontend/
-│  ├─ package.json            # Dependensi frontend React + Vite + Recharts
-│  ├─ public/logo-pilihan.png # Logo aplikasi
+│  ├─ package.json             # Dependensi frontend React + Vite + Recharts
+│  ├─ public/logo-pilihan.png  # Logo aplikasi
 │  └─ src/
-│     ├─ main.jsx             # Komponen utama React
-│     └─ style.css            # Tampilan dashboard (tema terang, aksen hijau limau, font Inter)
-├─ model_tersimpan/           # Berkas model (.joblib), riwayat_<SAHAM>.csv, hasil_harian.csv
-├─ deteksi_hari_baru.py       # Modul inferensi resmi model (jangan diubah)
-├─ contoh_unggahan_BBCA.csv   # Contoh CSV 25 hari bursa untuk Mode A
-├─ app.py                     # Prototipe lama berbasis Streamlit (opsional/arsip)
-├─ PRD.md                     # Spesifikasi fitur & uji penerimaan
-└─ KONTRAK_TEKNIS.md          # Kontrak antarmuka modul model
+│     ├─ api.jsx               # Helper API, label, dan komponen bersama
+│     ├─ LandingPage.jsx       # Halaman beranda interaktif
+│     ├─ InsightWidgets.jsx    # Grafik batang fitur, histogram skor, hari serupa, jarak ambang
+│     ├─ MarketEvents.jsx      # Tab Peristiwa Pasar lintas 5 saham (kalender heatmap)
+│     ├─ main.jsx              # Komponen utama dashboard React
+│     ├─ style.css             # Tampilan dashboard (tema terang, aksen hijau limau, font Inter)
+│     └─ inter.css             # Font Inter
+├─ model_tersimpan/            # Berkas model (.joblib), riwayat_<SAHAM>.csv, hasil_harian.csv
+├─ deteksi_hari_baru.py        # Modul inferensi resmi model
+├─ contoh_unggahan_BBCA.csv    # Contoh CSV 25 hari bursa untuk Mode A
+├─ PRD.md                      # Spesifikasi fitur & uji penerimaan
+└─ KONTRAK_TEKNIS.md           # Kontrak antarmuka modul model & API
 ```
 
 ---
@@ -98,9 +102,12 @@ npm run build
 - **Endpoint utama:**
   - `GET /api/status` — Status koneksi backend, versi `scikit-learn`, serta ketersediaan model dan data
   - `GET /api/saham` — Daftar saham yang didukung beserta rentang tanggal historis
-  - `GET /api/riwayat/<ticker>` — Data historis OHLCV + transaksi asing dan hasil model
+  - `GET /api/riwayat/<ticker>` — Data historis OHLCV + transaksi asing, hasil model, simpangan fitur, dan label pola
+  - `GET /api/peristiwa` — Peta peristiwa pasar lintas lima saham (kalender harian, penanda MSCI & setelah libur panjang)
+  - `GET /api/distribusi/<ticker>` — Histogram distribusi skor Isolation Forest 737 hari latih beserta ambang 3%
+  - `POST /api/serupa/<ticker>` — Mencari 3–5 hari historis dengan profil lima fitur paling mirip
   - `POST /api/nilai/<ticker>` — Unggah CSV untuk penilaian data baru (Mode A)
-  - `POST /api/simulasi/<ticker>` — Simulasi what-if pada tanggal historis (Mode C)
+  - `POST /api/simulasi/<ticker>` — Simulasi what-if pada tanggal historis beserta jarak ke ambang dan hari serupa (Mode C)
   - `GET /api/contoh` — Unduh `contoh_unggahan_BBCA.csv`
 
 ---
