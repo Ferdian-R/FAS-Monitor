@@ -4,19 +4,37 @@ venv/
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
 
 # Node / Frontend
 node_modules/
 frontend/node_modules/
 frontend/dist/
+frontend/.vite/
+dist/
+
+# Environment & local config
+.env
+.env.*
+*.local
+
+# Dokumen kerja internal (tidak perlu di-push)
+PANDUAN_FITUR_TAMBAHAN.md
 
 # Duplicate archive folder (models are already in model_tersimpan/)
 Model (1)/
 
-# OS / Editor
+# OS / Editor / Temporary
 .DS_Store
 Thumbs.db
+desktop.ini
 .vscode/
 .idea/
 *.log
+*.swp
+*.swo
+*~
 /package-lock.json

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ResponsiveContainer,
@@ -15,182 +15,29 @@ import {
 } from 'recharts';
 import './inter.css';
 import './style.css';
+import {
+  API,
+  download,
+  features,
+  Guide,
+  Notice,
+  PatternChip,
+  request,
+  StatusBadge,
+  Table,
+  tickers,
+} from './api.jsx';
+import {
+  DayDetailPanel,
+  FeatureBars,
+  ScoreDistribution,
+  SimilarDays,
+  ThresholdBar,
+} from './InsightWidgets.jsx';
+import MarketEvents from './MarketEvents.jsx';
+import LandingPage from './LandingPage.jsx';
 
-const API = 'http://127.0.0.1:5000/api';
-const tickers = ['BBCA', 'BBRI', 'BMRI', 'TLKM', 'ASII'];
-
-const features = {
-  nfr: 'NFR',
-  fpr: 'FPR',
-  z_nff20: 'Z-Score NFF₂₀',
-  norm_spread: 'Normalized Spread',
-  vol_surge: 'Volume Surge',
-};
-
-const columnLabels = {
-  date: 'Tanggal',
-  status: 'Status',
-  ...features,
-  skor_if: 'Skor IF',
-  skor_lof: 'Skor LOF',
-  lebih_ekstrem_dari_pct_if: 'Lebih Ekstrem (%)',
-  fitur_paling_menyimpang: 'Fitur Paling Menyimpang',
-  simpangan_baku_dari_biasa: 'Simpangan (SD)',
-};
-
-const explanations = {
-  nfr: 'Net Foreign Ratio: selisih beli dan jual asing dibandingkan total transaksi asing.',
-  fpr: 'Foreign Participation Ratio: total transaksi asing dibandingkan dua kali volume saham.',
-  z_nff20: 'Z-Score NFF₂₀: penyimpangan arus bersih asing dari rata-rata 20 hari bursa.',
-  norm_spread: 'Normalized Spread: selisih harga tertinggi dan terendah dibandingkan harga penutupan.',
-  vol_surge: 'Volume Surge: volume hari tersebut dibandingkan rata-rata volume 20 hari bursa.',
-  skor_if: 'Skor Isolation Forest; semakin negatif, semakin tidak biasa.',
-  skor_lof: 'Skor Local Outlier Factor; semakin negatif, semakin tidak biasa.',
-};
-
-async function request(path, opts) {
-  let response;
-  try {
-    response = await fetch(API + path, opts);
-  } catch {
-    throw Error('Tidak dapat terhubung ke backend. Pastikan server Flask berjalan di http://127.0.0.1:5000.');
-  }
-  let data;
-  try {
-    data = await response.json();
-  } catch {
-    throw Error('Respons server tidak dapat dibaca sebagai JSON.');
-  }
-  if (!response.ok || !data.success) {
-    throw Error(data.error || 'Permintaan gagal.');
-  }
-  return data;
-}
-
-function Notice({ kind = 'info', children }) {
-  return <div className={'notice ' + kind} role={kind === 'error' ? 'alert' : 'status'}>{children}</div>;
-}
-
-function StatusBadge({ value }) {
-  if (!value) return '—';
-  let cls = 'status-badge normal';
-  if (value.includes('IF dan LOF')) cls = 'status-badge both';
-  else if (value.includes('hanya IF')) cls = 'status-badge only-if';
-  else if (value.includes('hanya LOF')) cls = 'status-badge only-lof';
-  return <span className={cls}>{value}</span>;
-}
-
-function formatCell(col, value) {
-  if (value === null || value === undefined) return '—';
-  if (col === 'status') return <StatusBadge value={String(value)} />;
-  if (col === 'fitur_paling_menyimpang') return features[value] || String(value);
-  if (col === 'lebih_ekstrem_dari_pct_if' && typeof value === 'number') {
-    return `${value.toFixed(1)}%`;
-  }
-  if (typeof value === 'number') {
-    return Number(value.toFixed(4)).toLocaleString('id-ID');
-  }
-  return String(value);
-}
-
-function Table({ rows, columns, sortable = true, emptyText = 'Belum ada data untuk ditampilkan.' }) {
-  const [sortCol, setSortCol] = useState(null);
-  const [sortDir, setSortDir] = useState('asc');
-
-  const sortedRows = useMemo(() => {
-    if (!rows?.length || !sortCol) return rows || [];
-    return [...rows].sort((a, b) => {
-      const va = a[sortCol];
-      const vb = b[sortCol];
-      if (va === null || va === undefined) return 1;
-      if (vb === null || vb === undefined) return -1;
-      let cmp = 0;
-      if (typeof va === 'number' && typeof vb === 'number') {
-        cmp = va - vb;
-      } else {
-        cmp = String(va).localeCompare(String(vb), 'id');
-      }
-      return sortDir === 'asc' ? cmp : -cmp;
-    });
-  }, [rows, sortCol, sortDir]);
-
-  if (!rows?.length) {
-    return <div className="empty">{emptyText}</div>;
-  }
-
-  function toggleSort(col) {
-    if (!sortable) return;
-    if (sortCol === col) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortCol(col);
-      setSortDir('asc');
-    }
-  }
-
-  return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            {columns.map((c) => {
-              const isSorted = sortCol === c;
-              const label = columnLabels[c] || c.replaceAll('_', ' ');
-              return (
-                <th
-                  key={c}
-                  className={sortable ? 'sortable' : undefined}
-                  onClick={() => toggleSort(c)}
-                  aria-sort={isSorted ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
-                >
-                  {label}
-                  {sortable && isSorted ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''}
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {sortedRows.map((r, i) => (
-            <tr key={r.date ? `${r.date}-${i}` : i}>
-              {columns.map((c) => (
-                <td key={c}>{formatCell(c, r[c])}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function download(rows, name) {
-  if (!rows?.length) return;
-  const cols = Object.keys(rows[0]);
-  const csv = [cols, ...rows.map((r) => cols.map((k) => r[k] ?? ''))]
-    .map((row) => row.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(','))
-    .join('\n');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-
-function Guide() {
-  return (
-    <details>
-      <summary>Panduan istilah dan fitur</summary>
-      <div className="guide">
-        {Object.entries(explanations).map(([k, v]) => (
-          <p key={k}>
-            <b>{features[k] || columnLabels[k] || k.replace('_', ' ').toUpperCase()}</b> — {v}
-          </p>
-        ))}
-      </div>
-    </details>
-  );
-}
+const UPLOAD_STORAGE_KEY = 'fam_upload_state_v3';
 
 function Candle(props) {
   const { x, y, width, height, payload } = props;
@@ -216,37 +63,135 @@ function CandleTooltip({ active, payload }) {
   return (
     <div className="chart-tooltip">
       <div className="tt-date">{d.date}</div>
-      <div>Open: <b>{fmt(d.open_price)}</b> · Close: <b>{fmt(d.close)}</b></div>
-      <div>High: <b>{fmt(d.high)}</b> · Low: <b>{fmt(d.low)}</b></div>
-      {d.statusLabel && <div className="tt-status">Status: <b>{d.statusLabel}</b></div>}
+      <div>
+        Open: <b>{fmt(d.open_price)}</b> · Close: <b>{fmt(d.close)}</b>
+      </div>
+      <div>
+        High: <b>{fmt(d.high)}</b> · Low: <b>{fmt(d.low)}</b>
+      </div>
+      {d.statusLabel && (
+        <div className="tt-status">
+          Status: <b>{d.statusLabel}</b>
+        </div>
+      )}
     </div>
   );
 }
 
-function ScoreTooltip({ active, payload }) {
+function parseCsvLine(line) {
+  const out = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      out.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+function normalizeIsoDate(raw) {
+  const text = String(raw || '').trim();
+  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) {
+    return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  }
+  const parsed = new Date(text);
+  if (Number.isNaN(parsed.getTime())) return text;
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const d = String(parsed.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseCsvPriceHistory(csvText) {
+  const lines = String(csvText || '')
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((l) => l.trim().length > 0);
+  if (lines.length < 2) return { history: [], openEstimated: false };
+  const headers = parseCsvLine(lines[0]).map((h) => h.trim().toLowerCase());
+  const idx = {
+    date: headers.indexOf('date'),
+    high: headers.indexOf('high'),
+    low: headers.indexOf('low'),
+    close: headers.indexOf('close'),
+    open: headers.indexOf('open_price') !== -1 ? headers.indexOf('open_price') : headers.indexOf('open'),
+  };
+  if (idx.date === -1 || idx.high === -1 || idx.low === -1 || idx.close === -1) {
+    return { history: [], openEstimated: false };
+  }
+  const rows = [];
+  for (let i = 1; i < lines.length; i += 1) {
+    const cols = parseCsvLine(lines[i]);
+    const high = Number(cols[idx.high]);
+    const low = Number(cols[idx.low]);
+    const close = Number(cols[idx.close]);
+    const rawOpen = idx.open !== -1 ? Number(cols[idx.open]) : Number.NaN;
+    if (!Number.isFinite(high) || !Number.isFinite(low) || !Number.isFinite(close)) continue;
+    rows.push({
+      date: normalizeIsoDate(cols[idx.date]),
+      high,
+      low,
+      close,
+      open_price: Number.isFinite(rawOpen) ? rawOpen : null,
+    });
+  }
+  rows.sort((a, b) => a.date.localeCompare(b.date));
+  let openEstimated = false;
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].open_price === null) {
+      openEstimated = true;
+      const prevClose = i > 0 ? rows[i - 1].close : rows[i].close;
+      rows[i].open_price = Math.min(rows[i].high, Math.max(rows[i].low, prevClose));
+    }
+  }
+  return { history: rows, openEstimated };
+}
+
+function ScoreTooltip({ active, payload, scoreKey = 'skor_if', scoreLabel = 'Skor IF' }) {
   if (!active || !payload?.length) return null;
   const d = payload[0]?.payload;
   if (!d) return null;
+  const score = d[scoreKey];
   return (
     <div className="chart-tooltip">
       <div className="tt-date">{d.date}</div>
-      <div>Skor IF: <b>{typeof d.skor_if === 'number' ? d.skor_if.toFixed(4) : '—'}</b></div>
-      <div>Status: <b>{d.status}</b></div>
+      <div>
+        {scoreLabel}: <b>{typeof score === 'number' ? score.toFixed(4) : '—'}</b>
+      </div>
+      <div>
+        Status: <b>{d.status}</b>
+      </div>
     </div>
   );
 }
 
-function History({ ticker }) {
+function History({ ticker, focusDate, onJumpToHistory }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const [markerFilter, setMarkerFilter] = useState('all');
+  const [selectedDate, setSelectedDate] = useState('');
 
   useEffect(() => {
     let alive = true;
     setData(null);
     setError('');
+    setSelectedDate('');
     request('/riwayat/' + ticker)
       .then((d) => {
         if (!alive) return;
@@ -259,6 +204,17 @@ function History({ ticker }) {
       alive = false;
     };
   }, [ticker]);
+
+  useEffect(() => {
+    if (!focusDate || !data?.results?.length) return;
+    const target = data.results.find((r) => r.date === focusDate);
+    if (target) {
+      setSelectedDate(focusDate);
+      setMarkerFilter('all');
+      setStart(data.history[0]?.date || '');
+      setEnd(data.history.at(-1)?.date || '');
+    }
+  }, [focusDate, data]);
 
   const minDate = data?.history[0]?.date || '';
   const maxDate = data?.history.at(-1)?.date || '';
@@ -293,6 +249,15 @@ function History({ ticker }) {
     if (markerFilter === 'only_lof') return filtered.filter((r) => !r.flag_if && r.flag_lof);
     return filtered.filter((r) => r.flag_if || r.flag_lof);
   }, [filtered, markerFilter]);
+
+  const selectedRow = useMemo(() => {
+    if (!data?.results?.length) return null;
+    if (selectedDate) {
+      const exact = data.results.find((r) => r.date === selectedDate);
+      if (exact) return exact;
+    }
+    return marked.at(-1) || null;
+  }, [data, selectedDate, marked]);
 
   const chart = useMemo(() => {
     if (!data) return [];
@@ -436,7 +401,7 @@ function History({ ticker }) {
               </h3>
               <p>
                 Hari yang ditandai kedua model membantu menentukan prioritas peninjauan, bukan membuktikan suatu
-                peristiwa.
+                peristiwa. Klik salah satu baris untuk melihat penjelasan fitur, distribusi skor, dan hari serupa.
               </p>
             </div>
             <button
@@ -455,9 +420,30 @@ function History({ ticker }) {
 
           <Table
             rows={marked}
-            columns={['date', 'status', ...Object.keys(features), 'skor_if', 'skor_lof']}
+            columns={[
+              'date',
+              'status',
+              'pola_label',
+              'fitur_paling_menyimpang',
+              ...Object.keys(features),
+              'skor_if',
+              'skor_lof',
+            ]}
+            selectedDate={selectedRow?.date}
+            onRowClick={(r) => setSelectedDate(r.date)}
             emptyText="Tidak ada hari yang cocok dengan filter penanda pada rentang tanggal ini."
           />
+
+          {selectedRow && (
+            <DayDetailPanel
+              ticker={ticker}
+              row={selectedRow}
+              excludeSelf={true}
+              onPickDate={onJumpToHistory}
+              titlePrefix="Detail hari historis"
+            />
+          )}
+
           <Guide />
         </>
       )}
@@ -465,15 +451,23 @@ function History({ ticker }) {
   );
 }
 
-function Upload({ ticker }) {
+function Upload({ ticker, saved, onSave, onUpdateFilter, onClear, onJumpToHistory }) {
   const [file, setFile] = useState(null);
-  const [result, setResult] = useState(null);
+  const [inputKey, setInputKey] = useState(0);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
+  const [selectedDate, setSelectedDate] = useState('');
+
+  const result = saved?.result || null;
+  const fileName = saved?.fileName || '';
+  const uploadedAt = saved?.uploadedAt || '';
+  const markerFilter = saved?.markerFilter || 'all_days';
 
   useEffect(() => {
-    setResult(null);
+    setFile(null);
     setErr('');
+    setSelectedDate('');
+    setInputKey((k) => k + 1);
   }, [ticker]);
 
   async function submit(e) {
@@ -483,12 +477,38 @@ function Upload({ ticker }) {
       return;
     }
     setErr('');
-    setResult(null);
     setLoading(true);
     try {
-      const form = new FormData();
-      form.append('file', file);
-      setResult(await request('/nilai/' + ticker, { method: 'POST', body: form }));
+      const [csvText, data] = await Promise.all([
+        file.text(),
+        (async () => {
+          const form = new FormData();
+          form.append('file', file);
+          return request('/nilai/' + ticker, { method: 'POST', body: form });
+        })(),
+      ]);
+      let enriched = data;
+      if (!Array.isArray(data.history) || data.history.length === 0 || data.history[0]?.open_price === undefined) {
+        const parsed = parseCsvPriceHistory(csvText);
+        if (parsed.history.length > 0) {
+          enriched = {
+            ...data,
+            history: parsed.history,
+            has_open: !parsed.openEstimated,
+            open_estimated: parsed.openEstimated,
+          };
+        }
+      }
+      const now = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      onSave({
+        fileName: file.name,
+        uploadedAt: now,
+        result: enriched,
+        markerFilter: 'all_days',
+      });
+      setFile(null);
+      setSelectedDate('');
+      setInputKey((k) => k + 1);
     } catch (e) {
       setErr(e.message);
     } finally {
@@ -496,31 +516,131 @@ function Upload({ ticker }) {
     }
   }
 
+  function handleReset() {
+    onClear();
+    setFile(null);
+    setErr('');
+    setSelectedDate('');
+    setInputKey((k) => k + 1);
+  }
+
+  const evalResults = result?.results || [];
+  const priceHistory = result?.history || [];
+  const openEstimated = Boolean(result?.open_estimated);
+
+  const filterCounts = useMemo(() => {
+    const both = evalResults.filter((r) => r.flag_if && r.flag_lof).length;
+    const onlyIF = evalResults.filter((r) => r.flag_if && !r.flag_lof).length;
+    const onlyLOF = evalResults.filter((r) => !r.flag_if && r.flag_lof).length;
+    const totalIF = evalResults.filter((r) => r.flag_if).length;
+    const totalLOF = evalResults.filter((r) => r.flag_lof).length;
+    return {
+      all_days: evalResults.length,
+      marked: both + onlyIF + onlyLOF,
+      both,
+      only_if: onlyIF,
+      only_lof: onlyLOF,
+      totalIF,
+      totalLOF,
+    };
+  }, [evalResults]);
+
+  const filterOptions = [
+    { key: 'all_days', label: 'Semua hari', dot: null, count: filterCounts.all_days },
+    { key: 'marked', label: 'Semua ditandai', dot: null, count: filterCounts.marked },
+    { key: 'both', label: 'IF dan LOF', dot: '#8b5cf6', count: filterCounts.both },
+    { key: 'only_if', label: 'Hanya IF', dot: '#f59e0b', count: filterCounts.only_if },
+    { key: 'only_lof', label: 'Hanya LOF', dot: '#10b981', count: filterCounts.only_lof },
+  ];
+
+  const tableRows = useMemo(() => {
+    if (markerFilter === 'marked') return evalResults.filter((r) => r.flag_if || r.flag_lof);
+    if (markerFilter === 'both') return evalResults.filter((r) => r.flag_if && r.flag_lof);
+    if (markerFilter === 'only_if') return evalResults.filter((r) => r.flag_if && !r.flag_lof);
+    if (markerFilter === 'only_lof') return evalResults.filter((r) => !r.flag_if && r.flag_lof);
+    return evalResults;
+  }, [evalResults, markerFilter]);
+
+  const selectedRow = useMemo(() => {
+    if (!tableRows.length) return null;
+    if (selectedDate) {
+      const hit = tableRows.find((r) => r.date === selectedDate);
+      if (hit) return hit;
+    }
+    const lastFlagged = [...tableRows].reverse().find((r) => r.flag_if || r.flag_lof);
+    return lastFlagged || tableRows.at(-1);
+  }, [tableRows, selectedDate]);
+
+  const priceChart = useMemo(() => {
+    if (!priceHistory.length) return [];
+    const map = new Map(evalResults.map((r) => [r.date, r]));
+    const showBoth = markerFilter === 'all_days' || markerFilter === 'marked' || markerFilter === 'both';
+    const showOnlyIF = markerFilter === 'all_days' || markerFilter === 'marked' || markerFilter === 'only_if';
+    const showOnlyLOF = markerFilter === 'all_days' || markerFilter === 'marked' || markerFilter === 'only_lof';
+    return priceHistory.map((r, i) => {
+      const m = map.get(r.date);
+      const openVal =
+        typeof r.open_price === 'number' && Number.isFinite(r.open_price)
+          ? r.open_price
+          : Math.min(r.high, Math.max(r.low, i > 0 ? priceHistory[i - 1].close : r.close));
+      return {
+        ...r,
+        open_price: openVal,
+        range: [r.low, r.high],
+        statusLabel: m?.status || 'Konteks 19 hari awal',
+        both: showBoth && m?.flag_if && m?.flag_lof ? r.high : null,
+        onlyIF: showOnlyIF && m?.flag_if && !m?.flag_lof ? r.high : null,
+        onlyLOF: showOnlyLOF && !m?.flag_if && m?.flag_lof ? r.high : null,
+      };
+    });
+  }, [priceHistory, evalResults, markerFilter]);
+
+  const activeFilterLabel = filterOptions.find((o) => o.key === markerFilter)?.label || 'Semua hari';
+  const scoreDot = evalResults.length <= 45 ? { r: 3 } : false;
+
   return (
     <>
-      <div className="card upload">
-        <div className="icon" aria-hidden="true">⇧</div>
-        <h3>Unggah data harian</h3>
-        <p>Minimal 20 hari bursa berurutan tanpa tanggal ganda. Hari mulai baris ke-20 akan dinilai.</p>
-        <a href={API + '/contoh'}>↓ Unduh contoh CSV BBCA</a>
-        <form onSubmit={submit}>
-          <input
-            aria-label="Pilih file CSV"
-            type="file"
-            accept=".csv,text/csv"
-            onChange={(e) => {
-              setFile(e.target.files[0] || null);
-              setResult(null);
-              setErr('');
-            }}
-          />
-          <button disabled={loading}>{loading ? 'Memproses...' : 'Periksa dan nilai data'}</button>
-        </form>
-        <p className="hint">
-          Kolom wajib: <code>date, high, low, close, volume, foreign_buy, foreign_sell</code> (opsional:{' '}
-          <code>open_price</code>)
-        </p>
-      </div>
+      {!result ? (
+        <div className="card upload">
+          <div className="icon" aria-hidden="true">⇧</div>
+          <h3>Unggah data harian</h3>
+          <p>Minimal 20 hari bursa berurutan tanpa tanggal ganda. Hari mulai baris ke-20 akan dinilai.</p>
+          <a href={API + '/contoh'}>↓ Unduh contoh CSV BBCA</a>
+          <form onSubmit={submit}>
+            <input
+              key={inputKey}
+              aria-label="Pilih file CSV"
+              type="file"
+              accept=".csv,text/csv"
+              onChange={(e) => {
+                setFile(e.target.files[0] || null);
+                setErr('');
+              }}
+            />
+            <button disabled={loading}>{loading ? 'Memproses...' : 'Periksa dan nilai data'}</button>
+          </form>
+          <p className="hint">
+            Kolom wajib: <code>date, high, low, close, volume, foreign_buy, foreign_sell</code> (opsional:{' '}
+            <code>open_price</code> untuk candlestick)
+          </p>
+        </div>
+      ) : (
+        <div className="card upload-active">
+          <div className="upload-active-info">
+            <span className="pill">DATA UNGGAHAN TERSIMPAN</span>
+            <h3>{fileName || `Unggahan ${ticker}`}</h3>
+            <p>
+              {result.rows} baris ({result.start} s.d. {result.end})
+              {uploadedAt ? ` · Diunggah pukul ${uploadedAt}` : ''}. Data tetap tersimpan saat Anda berpindah tab.
+            </p>
+          </div>
+          <div className="upload-active-actions">
+            <button type="button" className="secondary danger-btn" onClick={handleReset}>
+              ↻ Hapus data &amp; unggah baru
+            </button>
+          </div>
+        </div>
+      )}
 
       {err && <Notice kind="error">{err}</Notice>}
 
@@ -539,56 +659,180 @@ function Upload({ ticker }) {
             </Notice>
           ) : (
             <>
+              <div className="metrics metrics-4">
+                <div>
+                  <small>HARI DINILAI</small>
+                  <strong>{filterCounts.all_days}</strong>
+                  <span>dari {result.rows} baris</span>
+                </div>
+                <div>
+                  <small>DITANDAI IF</small>
+                  <strong>{filterCounts.totalIF}</strong>
+                  <span>hari tidak biasa</span>
+                </div>
+                <div>
+                  <small>DITANDAI LOF</small>
+                  <strong>{filterCounts.totalLOF}</strong>
+                  <span>hari tidak biasa</span>
+                </div>
+                <div>
+                  <small>KEDUA MODEL</small>
+                  <strong>{filterCounts.both}</strong>
+                  <span>hari disepakati</span>
+                </div>
+              </div>
+
+              {priceChart.length > 0 && (
+                <div className="card">
+                  <div className="chart-head">
+                    <div>
+                      <h3>Pergerakan harga</h3>
+                      <p>
+                        Candlestick harian. Pilih kategori penanda untuk memfilter titik pada grafik dan tabel.
+                        {openEstimated && ' (Harga open tidak ada di CSV, diperkirakan dari close hari sebelumnya.)'}
+                      </p>
+                    </div>
+                    <div className="marker-filters" role="group" aria-label="Filter penanda hasil unggahan">
+                      {filterOptions.map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          className={'marker-chip' + (markerFilter === opt.key ? ' active' : '')}
+                          onClick={() => onUpdateFilter(opt.key)}
+                        >
+                          {opt.dot && <i className="chip-dot" style={{ background: opt.dot }} aria-hidden="true" />}
+                          <span>{opt.label}</span>
+                          <b>{opt.count}</b>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="chart">
+                    <ResponsiveContainer>
+                      <ComposedChart data={priceChart}>
+                        <CartesianGrid stroke="#edf0f6" />
+                        <XAxis dataKey="date" minTickGap={55} />
+                        <YAxis domain={['auto', 'auto']} />
+                        <Tooltip content={<CandleTooltip />} />
+                        <Bar dataKey="range" name="Harga harian" shape={<Candle />} />
+                        {(markerFilter === 'all_days' || markerFilter === 'marked' || markerFilter === 'both') && (
+                          <Scatter dataKey="both" name="IF dan LOF" fill="#8b5cf6" />
+                        )}
+                        {(markerFilter === 'all_days' || markerFilter === 'marked' || markerFilter === 'only_if') && (
+                          <Scatter dataKey="onlyIF" name="Hanya IF" fill="#f59e0b" />
+                        )}
+                        {(markerFilter === 'all_days' || markerFilter === 'marked' || markerFilter === 'only_lof') && (
+                          <Scatter dataKey="onlyLOF" name="Hanya LOF" fill="#10b981" />
+                        )}
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              )}
+
+              <div className="score-charts-grid">
+                {result.threshold !== null && result.threshold !== undefined && (
+                  <div className="card">
+                    <h3>Skor Isolation Forest (IF)</h3>
+                    <p>Semakin negatif skor, semakin tidak biasa. Garis putus-putus menunjukkan ambang IF saham {ticker}.</p>
+                    <div className="chart">
+                      <ResponsiveContainer>
+                        <LineChart data={evalResults}>
+                          <CartesianGrid stroke="#edf0f6" />
+                          <XAxis dataKey="date" minTickGap={40} />
+                          <YAxis domain={['auto', 'auto']} />
+                          <Tooltip content={<ScoreTooltip scoreKey="skor_if" scoreLabel="Skor IF" />} />
+                          <ReferenceLine
+                            y={result.threshold}
+                            ifOverflow="extendDomain"
+                            stroke="#eaa038"
+                            strokeDasharray="5 5"
+                            label="Ambang IF"
+                          />
+                          <Line dataKey="skor_if" stroke="#526ae6" dot={scoreDot} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
+
+                {result.threshold_lof !== null && result.threshold_lof !== undefined && (
+                  <div className="card">
+                    <h3>Skor Local Outlier Factor (LOF)</h3>
+                    <p>Semakin negatif skor, semakin tidak biasa. Garis putus-putus menunjukkan ambang LOF saham {ticker}.</p>
+                    <div className="chart">
+                      <ResponsiveContainer>
+                        <LineChart data={evalResults}>
+                          <CartesianGrid stroke="#edf0f6" />
+                          <XAxis dataKey="date" minTickGap={40} />
+                          <YAxis domain={['auto', 'auto']} />
+                          <Tooltip content={<ScoreTooltip scoreKey="skor_lof" scoreLabel="Skor LOF" />} />
+                          <ReferenceLine
+                            y={result.threshold_lof}
+                            ifOverflow="extendDomain"
+                            stroke="#10b981"
+                            strokeDasharray="5 5"
+                            label="Ambang LOF"
+                          />
+                          <Line dataKey="skor_lof" stroke="#10b981" dot={scoreDot} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="sectionhead">
                 <div>
-                  <h3>Hasil penilaian ({result.results.length} hari)</h3>
-                  <p>Penilaian dimulai dari hari ke-20 karena jendela perhitungan fitur membutuhkan 19 hari sebelumnya.</p>
+                  <h3>
+                    Hasil penilaian <em>· {activeFilterLabel} ({tableRows.length} hari)</em>
+                  </h3>
+                  <p>
+                    Penilaian dimulai dari hari ke-20 karena jendela perhitungan fitur membutuhkan 19 hari sebelumnya.
+                    Klik salah satu baris untuk melihat penjelasan fitur, distribusi skor, dan hari serupa.
+                  </p>
                 </div>
                 <button
                   className="secondary"
-                  disabled={!result.results?.length}
-                  onClick={() => download(result.results, `hasil_${ticker}.csv`)}
+                  disabled={!tableRows.length}
+                  onClick={() =>
+                    download(
+                      tableRows,
+                      markerFilter === 'all_days' ? `hasil_${ticker}.csv` : `hasil_${ticker}_${markerFilter}.csv`,
+                    )
+                  }
                 >
                   Unduh CSV
                 </button>
               </div>
 
               <Table
-                rows={result.results}
+                rows={tableRows}
                 columns={[
                   'date',
                   'status',
+                  'pola_label',
                   ...Object.keys(features),
                   'skor_if',
                   'skor_lof',
                   'lebih_ekstrem_dari_pct_if',
                   'fitur_paling_menyimpang',
                 ]}
+                selectedDate={selectedRow?.date}
+                onRowClick={(r) => setSelectedDate(r.date)}
+                emptyText="Tidak ada hari yang cocok dengan filter penanda pada data unggahan ini."
               />
 
-              {result.threshold !== null && result.threshold !== undefined && (
-                <div className="card">
-                  <h3>Skor Isolation Forest</h3>
-                  <p>Semakin negatif skor, semakin tidak biasa. Garis putus-putus menunjukkan ambang IF saham {ticker}.</p>
-                  <div className="chart">
-                    <ResponsiveContainer>
-                      <LineChart data={result.results}>
-                        <CartesianGrid stroke="#edf0f6" />
-                        <XAxis dataKey="date" />
-                        <YAxis domain={['auto', 'auto']} />
-                        <Tooltip content={<ScoreTooltip />} />
-                        <ReferenceLine
-                          y={result.threshold}
-                          stroke="#eaa038"
-                          strokeDasharray="5 5"
-                          label="Ambang IF"
-                        />
-                        <Line dataKey="skor_if" stroke="#526ae6" dot={{ r: 3 }} />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
+              {selectedRow && (
+                <DayDetailPanel
+                  ticker={ticker}
+                  row={selectedRow}
+                  excludeSelf={false}
+                  onPickDate={onJumpToHistory}
+                  titlePrefix="Penjelasan hari unggahan"
+                />
               )}
+
               <Guide />
             </>
           )}
@@ -598,13 +842,14 @@ function Upload({ ticker }) {
   );
 }
 
-function Simulation({ ticker }) {
+function Simulation({ ticker, onJumpToHistory }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [date, setDate] = useState('');
   const [values, setValues] = useState({});
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
+  const abortRef = useRef(null);
 
   const fields = {
     high: 'Harga tertinggi (high)',
@@ -632,33 +877,130 @@ function Simulation({ ticker }) {
     };
   }, [ticker]);
 
-  const actual = data?.history.find((r) => r.date === date);
+  const actual = useMemo(() => data?.history.find((r) => r.date === date) || null, [data, date]);
 
   useEffect(() => {
     if (actual) {
       setValues(Object.fromEntries(Object.keys(fields).map((k) => [k, actual[k]])));
       setResult(null);
+      setErr('');
     }
   }, [date, data]);
 
-  async function submit(e) {
-    e.preventDefault();
+  const sliderBounds = useMemo(() => {
+    if (!actual) return null;
+    const priceMin = Math.max(1, Number((actual.close * 0.85).toFixed(2)));
+    const priceMax = Number((actual.close * 1.15).toFixed(2));
+    const priceStep = Math.max(0.5, Number((actual.close * 0.0025).toFixed(2)));
+    const volMin = Math.max(1, Math.round(actual.volume * 0.2));
+    const volMax = Math.max(10, Math.round(actual.volume * 6));
+    const volStep = Math.max(1, Math.round(actual.volume * 0.01));
+    const curVol = Number(values.volume);
+    const foreignMax = Number.isFinite(curVol) && curVol > 0 ? curVol : actual.volume;
+    const foreignStep = Math.max(1, Math.round(foreignMax * 0.01));
+    return {
+      high: { min: priceMin, max: priceMax, step: priceStep },
+      low: { min: priceMin, max: priceMax, step: priceStep },
+      close: { min: priceMin, max: priceMax, step: priceStep },
+      volume: { min: volMin, max: volMax, step: volStep },
+      foreign_buy: { min: 0, max: foreignMax, step: foreignStep },
+      foreign_sell: { min: 0, max: foreignMax, step: foreignStep },
+    };
+  }, [actual, values.volume]);
+
+  function handleSliderChange(key, rawValue) {
+    const num = Number(rawValue);
+    if (!Number.isFinite(num)) return;
+    setValues((prev) => {
+      const next = { ...prev, [key]: num };
+      if (key === 'low') {
+        if (Number(next.close) < num) next.close = num;
+        if (Number(next.high) < num) next.high = num;
+      } else if (key === 'high') {
+        if (Number(next.close) > num) next.close = num;
+        if (Number(next.low) > num) next.low = num;
+      } else if (key === 'close') {
+        if (Number(next.low) > num) next.low = num;
+        if (Number(next.high) < num) next.high = num;
+      } else if (key === 'volume') {
+        if (Number(next.foreign_buy) > num) next.foreign_buy = num;
+        if (Number(next.foreign_sell) > num) next.foreign_sell = num;
+      } else if (key === 'foreign_buy' || key === 'foreign_sell') {
+        const vol = Number(next.volume);
+        if (Number.isFinite(vol) && num > vol) next[key] = vol;
+      }
+      return next;
+    });
+  }
+
+  function handleNumericChange(key, rawValue) {
+    setValues((prev) => ({ ...prev, [key]: rawValue }));
+  }
+
+  async function runSimulation(targetValues, signal) {
     setErr('');
     setLoading(true);
     try {
-      setResult(
-        await request('/simulasi/' + ticker, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ date, values }),
-        }),
-      );
+      const res = await request('/simulasi/' + ticker, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({ date, values: targetValues }),
+      });
+      setResult(res);
     } catch (e) {
-      setErr(e.message);
+      if (e?.name !== 'AbortError') {
+        setErr(e.message);
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }
+
+  // Debounce 300 ms saat slider / input berubah dengan pembatalan permintaan lama (AbortController)
+  useEffect(() => {
+    if (!actual || !date) return undefined;
+    const nums = Object.fromEntries(Object.keys(fields).map((k) => [k, Number(values[k])]));
+    const valid =
+      Object.values(nums).every((v) => Number.isFinite(v)) &&
+      nums.volume > 0 &&
+      nums.close > 0 &&
+      nums.high >= nums.low &&
+      nums.foreign_buy >= 0 &&
+      nums.foreign_sell >= 0 &&
+      nums.foreign_buy + nums.foreign_sell > 0;
+    if (!valid) return undefined;
+
+    const timer = setTimeout(() => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      runSimulation(nums, controller.signal);
+    }, 300);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [ticker, date, values.high, values.low, values.close, values.volume, values.foreign_buy, values.foreign_sell]);
+
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+    },
+    [],
+  );
+
+  async function submit(e) {
+    e.preventDefault();
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    await runSimulation(values, controller.signal);
+  }
+
+  const simRow = result?.results?.[0] || null;
 
   return (
     <>
@@ -682,19 +1024,49 @@ function Simulation({ ticker }) {
                 ))}
               </select>
             </label>
-            <div className="formgrid">
-              {Object.entries(fields).map(([k, label]) => (
-                <label key={k}>
-                  {label}
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    value={values[k] ?? ''}
-                    onChange={(e) => setValues({ ...values, [k]: e.target.value })}
-                  />
-                </label>
-              ))}
+            <p className="sim-hint">
+              Geser slider atau ketik angka presisi — hasil simulasi diperbarui otomatis setelah jeda 0,3 detik.
+            </p>
+            <div className="formgrid sim-grid">
+              {Object.entries(fields).map(([k, label]) => {
+                const bound = sliderBounds?.[k];
+                const numVal = Number(values[k]);
+                const sliderVal =
+                  bound && Number.isFinite(numVal)
+                    ? Math.min(bound.max, Math.max(bound.min, numVal))
+                    : bound?.min ?? 0;
+                return (
+                  <div key={k} className="sim-field">
+                    <label>
+                      {label}
+                      <input
+                        type="number"
+                        step="any"
+                        required
+                        value={values[k] ?? ''}
+                        onChange={(e) => handleNumericChange(k, e.target.value)}
+                      />
+                    </label>
+                    {bound && (
+                      <div className="sim-slider-wrap">
+                        <input
+                          type="range"
+                          aria-label={`Slider ${label}`}
+                          min={bound.min}
+                          max={bound.max}
+                          step={bound.step}
+                          value={sliderVal}
+                          onChange={(e) => handleSliderChange(k, e.target.value)}
+                        />
+                        <div className="sim-bounds">
+                          <span>{Number(bound.min.toFixed(0)).toLocaleString('id-ID')}</span>
+                          <span>{Number(bound.max.toFixed(0)).toLocaleString('id-ID')}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
             <div className="actions">
               <button disabled={loading}>{loading ? 'Memproses...' : 'Jalankan simulasi'}</button>
@@ -705,7 +1077,6 @@ function Simulation({ ticker }) {
                 onClick={() => {
                   if (!actual) return;
                   setValues(Object.fromEntries(Object.keys(fields).map((k) => [k, actual[k]])));
-                  setResult(null);
                   setErr('');
                 }}
               >
@@ -716,23 +1087,63 @@ function Simulation({ ticker }) {
         )
       )}
 
-      {result && (
+      {result && simRow && (
         <>
-          <h3>Hasil simulasi</h3>
+          <div className="sectionhead">
+            <div>
+              <h3>Hasil simulasi {loading ? '· memperbarui...' : ''}</h3>
+            </div>
+            <div className="detail-badges">
+              <StatusBadge value={simRow.status} />
+              <PatternChip code={simRow.pola} label={simRow.pola_label} />
+            </div>
+          </div>
+
           {result.warnings.map((w, i) => (
             <Notice key={i}>{w}</Notice>
           ))}
+
           <Notice kind="success">
-            Status: <StatusBadge value={result.results[0].status} />
+            Status: <StatusBadge value={simRow.status} /> · Lebih ekstrem daripada{' '}
+            <b>{simRow.lebih_ekstrem_dari_pct_if.toFixed(1)}%</b> hari historis. Fitur paling menyimpang:{' '}
+            <b>{features[simRow.fitur_paling_menyimpang]}</b> (
+            {simRow.simpangan_baku_dari_biasa >= 0
+              ? `+${simRow.simpangan_baku_dari_biasa.toFixed(2)}`
+              : simRow.simpangan_baku_dari_biasa.toFixed(2)}{' '}
+            simpangan baku dari kebiasaan).
           </Notice>
-          <p>
-            Lebih ekstrem daripada <b>{result.results[0].lebih_ekstrem_dari_pct_if.toFixed(1)}%</b> hari historis.
-            Fitur paling menyimpang: <b>{features[result.results[0].fitur_paling_menyimpang]}</b> (
-            {result.results[0].simpangan_baku_dari_biasa.toFixed(2)} simpangan baku dari kebiasaan).
-          </p>
+
+          <div className="threshold-grid">
+            <ThresholdBar
+              label="Isolation Forest (IF)"
+              distance={result.jarak_ke_ambang_if}
+              threshold={result.threshold_if}
+              score={simRow.skor_if}
+            />
+            <ThresholdBar
+              label="Local Outlier Factor (LOF)"
+              distance={result.jarak_ke_ambang_lof}
+              threshold={result.threshold_lof}
+              score={simRow.skor_lof}
+            />
+          </div>
+
+          <div className="card">
+            <div className="insight-grid">
+              <FeatureBars row={simRow} />
+              <ScoreDistribution ticker={ticker} score={simRow.skor_if} />
+            </div>
+            <SimilarDays
+              items={result.serupa || []}
+              loading={false}
+              error=""
+              onPick={onJumpToHistory ? (d) => onJumpToHistory(ticker, d) : null}
+            />
+          </div>
+
           <Table
             rows={result.results}
-            columns={['date', 'status', ...Object.keys(features), 'skor_if', 'skor_lof']}
+            columns={['date', 'status', 'pola_label', ...Object.keys(features), 'skor_if', 'skor_lof']}
             sortable={false}
           />
           <Guide />
@@ -758,6 +1169,7 @@ function About() {
           berdasarkan lima fitur aktivitas asing, harga, dan volume. Ambang setiap model ditetapkan dari 3% skor paling
           ekstrem pada data historis masing-masing saham.
         </p>
+
         <h3>Memahami status</h3>
         <p>
           🟣 <b>Foreign Activity Spike (IF dan LOF):</b> kedua model menandai hari tersebut; kesepakatan antar-model
@@ -772,7 +1184,39 @@ function About() {
         <p>
           <b>Normal:</b> tidak ditandai oleh kedua model.
         </p>
+
+        <h3>Aturan label pola &amp; peristiwa pasar luas</h3>
+        <p>
+          Untuk membantu membaca alasan suatu hari ditandai, sistem menambahkan <b>label pola deskriptif</b> dari
+          simpangan baku (<i>z-score</i>) kelima fitur terhadap kebiasaan saham tersebut:
+        </p>
+        <ul>
+          <li>
+            <b>Volume dan aktivitas asing ramai di dua sisi:</b> simpangan <code>Volume Surge</code> ≥ +2 SD dan{' '}
+            <code>FPR</code> ≥ +1,5 SD.
+          </li>
+          <li>
+            <b>Arus bersih asing ekstrem:</b> |simpangan <code>Z-Score NFF₂₀</code>| ≥ 2,5 SD atau |simpangan{' '}
+            <code>NFR</code>| ≥ 2,5 SD.
+          </li>
+          <li>
+            <b>Harga bergejolak:</b> simpangan <code>Normalized Spread</code> ≥ +2,5 SD.
+          </li>
+          <li>
+            <b>Aktivitas asing jauh di bawah biasa:</b> simpangan <code>FPR</code> ≤ −2,5 SD.
+          </li>
+          <li>
+            <b>Kombinasi fitur yang tidak biasa:</b> hari ditandai model tanpa satu pun syarat tunggal di atas.
+          </li>
+        </ul>
+        <p>
+          Ambang angka pada aturan pola dan ambang <b>peristiwa pasar luas (≥ 3 saham ditandai bersamaan)</b> pada tab
+          Peristiwa Pasar adalah <b>pilihan desain tim</b> untuk memudahkan penafsiran, bukan parameter hasil pelatihan
+          model.
+        </p>
+
         <Guide />
+
         <h3>Batasan</h3>
         <ul>
           <li>
@@ -782,6 +1226,15 @@ function About() {
           <li>
             Tidak ada label resmi hari anomali, sehingga akurasi klasik tidak dapat dihitung; evaluasi bersifat tidak
             langsung.
+          </li>
+          <li>
+            <b>Hari serupa ≠ penyebab sama:</b> daftar hari serupa di masa lalu dipilih murni dari kemiripan lima fitur
+            terbakukan (jarak Euclidean), bukan bukti kesamaan peristiwa atau penyebab pasar.
+          </li>
+          <li>
+            <b>Penanda peristiwa bersifat parsial:</b> hanya sebagian hari yang ditandai bertepatan dengan peristiwa
+            kalender yang diketahui (±13% baris ditandai jatuh pada hari efektif Rebalancing MSCI dan ±10% pada hari
+            pertama setelah libur panjang).
           </li>
           <li>
             Data unggahan harus berisi hari bursa berurutan tanpa hari yang terlewat. Pemeriksaan celah tanggal hanya
@@ -797,12 +1250,40 @@ function About() {
   );
 }
 
+function readRouteView() {
+  return window.location.hash.startsWith('#/dashboard') ? 'dashboard' : 'landing';
+}
+
 function App() {
+  const [view, setView] = useState(readRouteView);
   const [ticker, setTicker] = useState('BBCA');
   const [tab, setTab] = useState('Riwayat');
   const [mode, setMode] = useState('Unggah data');
+  const [focusDate, setFocusDate] = useState('');
   const [status, setStatus] = useState(null);
   const [connection, setConnection] = useState('');
+  const [uploadsByTicker, setUploadsByTicker] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem(UPLOAD_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    const onHashChange = () => setView(readRouteView());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(UPLOAD_STORAGE_KEY, JSON.stringify(uploadsByTicker));
+    } catch {
+      // Abaikan jika ukuran CSV melebihi kuota sessionStorage; state memori tetap menyimpan selama sesi berjalan.
+    }
+  }, [uploadsByTicker]);
 
   useEffect(() => {
     request('/status')
@@ -810,21 +1291,82 @@ function App() {
       .catch((e) => setConnection(e.message));
   }, []);
 
+  function openDashboard(opts = {}) {
+    if (opts.ticker) setTicker(opts.ticker);
+    if (opts.tab) setTab(opts.tab);
+    if (opts.mode) setMode(opts.mode);
+    if (opts.focusDate !== undefined) setFocusDate(opts.focusDate);
+    if (window.location.hash !== '#/dashboard') {
+      window.location.hash = '#/dashboard';
+    }
+    setView('dashboard');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function jumpToHistory(targetTicker, targetDate) {
+    setTicker(targetTicker);
+    setFocusDate(targetDate);
+    setTab('Riwayat');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function openLanding() {
+    if (window.location.hash) {
+      window.location.hash = '#/';
+    }
+    setView('landing');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function saveUpload(entry) {
+    setUploadsByTicker((prev) => ({ ...prev, [ticker]: entry }));
+  }
+
+  function updateUploadFilter(markerFilter) {
+    setUploadsByTicker((prev) =>
+      prev[ticker] ? { ...prev, [ticker]: { ...prev[ticker], markerFilter } } : prev,
+    );
+  }
+
+  function clearUpload() {
+    setUploadsByTicker((prev) => {
+      if (!prev[ticker]) return prev;
+      const next = { ...prev };
+      delete next[ticker];
+      return next;
+    });
+  }
+
   const count = status ? Object.values(status.models).filter(Boolean).length : 0;
+
+  if (view === 'landing') {
+    return <LandingPage status={status} modelCount={count} onOpenDashboard={openDashboard} />;
+  }
+
+  const tabs = ['Riwayat', 'Peristiwa Pasar', 'Nilai data baru', 'Tentang'];
 
   return (
     <div className="layout">
       <aside>
-        <div className="brand">
+        <button type="button" className="brand brand-btn" onClick={openLanding} title="Kembali ke beranda">
           <img className="brand-logo" src="/logo-pilihan.png" alt="Logo Foreign Activity Monitor" />
           <div>
             FAM<small>FOREIGN ACTIVITY MONITOR</small>
           </div>
-        </div>
+        </button>
+        <button type="button" className="side-home-link" onClick={openLanding}>
+          ← Halaman Beranda
+        </button>
         <div className="side-label">MONITOR PASAR</div>
         <label className="side-picker">
           Pilih saham
-          <select value={ticker} onChange={(e) => setTicker(e.target.value)}>
+          <select
+            value={ticker}
+            onChange={(e) => {
+              setTicker(e.target.value);
+              setFocusDate('');
+            }}
+          >
             {tickers.map((t) => (
               <option key={t} value={t}>
                 {t}
@@ -877,7 +1419,7 @@ function App() {
         )}
 
         <nav aria-label="Navigasi utama">
-          {['Riwayat', 'Nilai data baru', 'Tentang'].map((t, i) => (
+          {tabs.map((t, i) => (
             <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
               <svg
                 className="nav-icon"
@@ -895,6 +1437,11 @@ function App() {
                     <path d="M9 4v16M15 4v16" />
                   </>
                 ) : i === 1 ? (
+                  <>
+                    <rect x="3.5" y="5" width="17" height="15" rx="2" />
+                    <path d="M8 3.5v3M16 3.5v3M3.5 10h17" />
+                  </>
+                ) : i === 2 ? (
                   <rect x="6" y="6" width="12" height="12" rx="1" transform="rotate(45 12 12)" />
                 ) : (
                   <>
@@ -911,7 +1458,9 @@ function App() {
 
         <section>
           {tab === 'Riwayat' ? (
-            <History ticker={ticker} />
+            <History ticker={ticker} focusDate={focusDate} onJumpToHistory={jumpToHistory} />
+          ) : tab === 'Peristiwa Pasar' ? (
+            <MarketEvents onJumpToHistory={jumpToHistory} />
           ) : tab === 'Tentang' ? (
             <About />
           ) : (
@@ -935,7 +1484,18 @@ function App() {
                   </button>
                 ))}
               </div>
-              {mode === 'Unggah data' ? <Upload ticker={ticker} /> : <Simulation ticker={ticker} />}
+              {mode === 'Unggah data' ? (
+                <Upload
+                  ticker={ticker}
+                  saved={uploadsByTicker[ticker] || null}
+                  onSave={saveUpload}
+                  onUpdateFilter={updateUploadFilter}
+                  onClear={clearUpload}
+                  onJumpToHistory={jumpToHistory}
+                />
+              ) : (
+                <Simulation ticker={ticker} onJumpToHistory={jumpToHistory} />
+              )}
             </>
           )}
         </section>
